@@ -11,8 +11,7 @@ export async function restoreStock(items) {
     await Product.updateOne({ _id: product }, { $inc: { stock: quantity } });
 }
 
-export function createCheckoutSession(order) {
-  const clientUrl = (process.env.CLIENT_ORIGIN || 'http://localhost:3000').replace(/\/+$/, '');
+export function createCheckoutSession(order, clientUrl) {
   return getStripe().checkout.sessions.create({
     mode: 'payment',
     line_items: order.items.map((item) => ({

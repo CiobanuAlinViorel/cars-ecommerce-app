@@ -99,7 +99,7 @@ export default async function ProductPage({ params }: { params: Promise<{ id: st
               <p><Check size={15} aria-hidden="true" /> Price and stock checked at checkout</p>
               <p><Check size={15} aria-hidden="true" /> Follow your order from your account</p>
             </div>
-            <p className="info-message"><Info size={15} aria-hidden="true" />Adding to your cart does not reserve a car. No online payment is collected in this demo.</p>
+            <p className="info-message"><Info size={15} aria-hidden="true" />Adding to your cart does not reserve a car. You pay securely through Stripe at checkout.</p>
           </div>
           <Link href="/products" className="text-link detail-back"><ArrowLeft size={15} aria-hidden="true" /> Back to the collection</Link>
         </aside>

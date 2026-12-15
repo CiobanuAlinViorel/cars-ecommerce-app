@@ -7,6 +7,7 @@ import { MongoMemoryServer } from 'mongodb-memory-server-core';
 // Set before app.js loads dotenv, so a real .env can never be used here.
 process.env.JWT_SECRET = 'test-jwt-secret';
 process.env.CLIENT_ORIGIN = 'https://shop.example/';
+process.env.REACT_CLIENT_ORIGIN = 'https://react.example';
 process.env.STRIPE_SECRET_KEY = 'rk_test_placeholder';
 process.env.STRIPE_WEBHOOK_SECRET = 'whsec_placeholder';
 
@@ -55,10 +56,11 @@ beforeEach(async () => {
 const addCar = (fields) =>
   Product.create({ name: 'Golf', brand: 'VW', price: 2000000, description: 'd', image: 'https://x/y.jpg', stock: 1, category: 'Hatchback', ...fields });
 
-async function call(path, { user = customer, method = 'POST', body } = {}) {
+async function call(path, { user = customer, method = 'POST', body, origin } = {}) {
   const res = await fetch(base + path, {
     method,
     headers: {
+      ...(origin && { Origin: origin }),
       'Content-Type': 'application/json',
       Authorization: `Bearer ${jwt.sign({ sub: String(user._id) }, process.env.JWT_SECRET)}`,
     },
@@ -100,6 +102,16 @@ test('checkout reserves stock and returns a Stripe page priced from the database
   assert.equal(params.line_items[0].price_data.unit_amount, 2000000);
   assert.equal(params.metadata.orderId, data.order._id);
   assert.equal(params.success_url, `https://shop.example/orders?placed=${data.order._id}`);
+});
+
+test('Stripe returns customers to the frontend they came from', async () => {
+  const body = { items: [{ productId: car._id, quantity: 1 }] };
+  const returnUrl = async (origin) => {
+    await call('/api/orders', { body, origin });
+    return create.mock.calls.at(-1).arguments[0].cancel_url;
+  };
+  assert.match(await returnUrl('https://react.example'), /^https:\/\/react\.example\/cart/);
+  assert.match(await returnUrl('https://evil.example'), /^https:\/\/shop\.example\/cart/);
 });
 
 test('a paid session marks the order as paid, also when delivered twice', async () => {
@@ -189,4 +201,13 @@ test('checkout is refused before reserving stock when Stripe is not configured',
   t.after(() => { process.env.STRIPE_SECRET_KEY = key; });
   assert.equal((await buy()).status, 503);
   assert.equal(await stockOf(), 1);
+});
+
+// Keep last: it uses up the webhook's limit for the rest of this run.
+test('the Stripe webhook is rate limited', async () => {
+  const send = () => fetch(`${base}/api/stripe/webhook`, { method: 'POST' }).then((res) => res.status);
+  const statuses = [];
+  for (let i = 0; i < 301; i += 1) statuses.push(await send());
+  assert.equal(statuses[0], 400);
+  assert.equal(statuses.at(-1), 429);
 });

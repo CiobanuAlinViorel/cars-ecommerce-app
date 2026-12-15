@@ -4,6 +4,7 @@ import Product from '../models/Product.js';
 import Order from '../models/Order.js';
 import { authenticateToken } from '../middleware/auth.js';
 import { badRequest } from '../middleware/validate.js';
+import { returnOrigin } from '../config/origins.js';
 import { getStripe } from '../config/stripe.js';
 import { cancelUnpaidOrder, createCheckoutSession, releaseOrder, restoreStock } from '../services/payments.js';
 
@@ -71,7 +72,7 @@ router.post('/', async (req, res, next) => {
     }
 
     order = await Order.create({ user: req.user._id, items: orderItems, total });
-    const session = await createCheckoutSession(order);
+    const session = await createCheckoutSession(order, returnOrigin(req.get('origin')));
     order.stripeSessionId = session.id;
     await order.save();
     res.status(201).json({ success: true, order, checkoutUrl: session.url });

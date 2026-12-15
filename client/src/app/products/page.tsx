@@ -25,6 +25,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Sea
     const v = sp[key];
     if (typeof v === 'string' && v.trim() && Number.isFinite(Number(v)) && Number(v) >= 0) qs.set(key, String(Number(v)));
   }
+  if (typeof sp.sort === 'string' && ['price_asc', 'price_desc', 'mileage_asc'].includes(sp.sort)) qs.set('sort', sp.sort);
   if (sp.inStock === 'true') qs.set('inStock', 'true');
   const page = typeof sp.page === 'string' ? Number(sp.page) : 1;
   if (Number.isSafeInteger(page) && page > 1) qs.set('page', String(page));
@@ -61,7 +62,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Sea
     maxPrice: `Up to ${carPrice(Number(values.maxPrice) * 100)}`,
     inStock: 'In stock',
   };
-  const activeFilters = Object.keys(values).filter((key) => key !== 'page');
+  const activeFilters = Object.keys(values).filter((key) => !['page', 'sort'].includes(key));
   const firstPage = Math.max(1, Math.min((data?.page ?? 1) - 2, (data?.totalPages ?? 1) - 4));
 
   return (

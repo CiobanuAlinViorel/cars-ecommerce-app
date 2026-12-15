@@ -99,6 +99,26 @@ test('catalogue keeps the active filters visible', async ({ page }) => {
   await expect(page.getByRole('form', { name: 'Filter cars' }).locator('input[name="minPrice"]')).toHaveValue('20000');
 });
 
+test('cars can be sorted by price', async ({ page }) => {
+  await page.goto('/products');
+  const form = page.getByRole('form', { name: 'Filter cars' });
+  await form.locator('select[name="sort"]').selectOption('price_asc');
+  await form.getByRole('button', { name: 'Show results' }).click();
+  await expect(page).toHaveURL(/sort=price_asc/);
+  const prices = (await page.locator('.product-price').allTextContents()).map((price) => Number(price.replace(/[^\d.]/g, '')));
+  expect(prices.length).toBeGreaterThan(1);
+  expect(prices).toEqual([...prices].sort((a, b) => a - b));
+});
+
+test('phone filters stay folded until they are needed', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/products');
+  const category = page.locator('select[name="category"]');
+  await expect(category).toBeHidden();
+  await page.getByRole('button', { name: 'More filters' }).click();
+  await expect(category).toBeVisible();
+});
+
 test('empty cart offers a way back to the catalogue', async ({ page }) => {
   await page.goto('/cart');
   await expect(page.getByRole('heading', { name: 'Your cart is empty' })).toBeVisible();
