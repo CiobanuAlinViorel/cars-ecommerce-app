@@ -3,7 +3,7 @@
 A car ecommerce platform built per the Project 8 specification: a **Next.js 16 (App Router)**
 frontend consuming our own **Express 5 + MongoDB (Mongoose)** REST API. Users browse and
 search cars, manage a cart stored in `localStorage`, authenticate with a **JWT stored in an
-httpOnly cookie**, and place orders. Admins manage the catalogue and orders from an
+httpOnly cookie**, and pay for orders with **Stripe Checkout**. Admins manage the catalogue and orders from an
 `/admin` dashboard.
 
 ## Architecture
@@ -72,7 +72,8 @@ car-ecommerce/
   Text index on name/brand/description powers `?search=`; compound index on
   category+price for filters.
 - **Order**: `user` ref, `items[]` (product ref, name, **price snapshot**, quantity),
-  `total` (cents, computed server-side), `status` (pending→paid→shipped→delivered|cancelled).
+  `total` (cents, computed server-side), `status` (pending→paid→shipped→delivered|cancelled),
+  `stripeSessionId`, `stripePaymentIntentId`, `paidAt`.
 
 ## API endpoints
 
@@ -87,13 +88,15 @@ Base URL: `http://localhost:4000`. Consistent JSON shape: `{ "success": true, ..
 | GET | `/api/products` | – | `?search&category&minPrice&maxPrice&inStock&page&limit` | 200 `{items,page,total,totalPages}` | – |
 | GET | `/api/products/categories` | – | – | 200 `{categories}` | – |
 | GET | `/api/products/:id` | – | – | 200 `{product}` | 400, 404 |
-| POST | `/api/orders` | Bearer | `{items:[{productId,quantity}]}` | 201 `{order}` | 400, 401, 404, 409 |
+| POST | `/api/orders` | Bearer | `{items:[{productId,quantity}]}` | 201 `{order,checkoutUrl}` | 400, 401, 404, 409, 502, 503 |
+| POST | `/api/orders/:id/cancel` | Bearer | – | 200 `{order}` | 400, 401, 404, 409 |
+| POST | `/api/stripe/webhook` | Stripe signature | Stripe event | 200 | 400, 503 |
 | GET | `/api/orders/mine` | Bearer | – | 200 `{orders}` | 401 |
 | POST | `/api/admin/products` | Admin | product fields | 201 `{product}` | 400, 401, 403 |
 | PUT | `/api/admin/products/:id` | Admin | product fields | 200 `{product}` | 400, 401, 403, 404 |
 | DELETE | `/api/admin/products/:id` | Admin | – | 204 | 400, 401, 403, 404 |
 | GET | `/api/admin/orders` | Admin | – | 200 `{orders}` | 401, 403 |
-| PATCH | `/api/admin/orders/:id` | Admin | `{status}` | 200 `{order}` | 400, 401, 403, 404 |
+| PATCH | `/api/admin/orders/:id` | Admin | `{status}` | 200 `{order}` | 400, 401, 403, 404, 409 |
 
 Key behaviours:
 
@@ -106,6 +109,38 @@ Key behaviours:
 - **Rate limiting** on all `/api` routes (`express-rate-limit`, 300 req / 15 min).
 - Helmet, CORS restricted to `CLIENT_ORIGIN`, `express.json({ limit: '100kb' })`,
   centralised 404/500 error middleware.
+
+## Payments (Stripe Checkout)
+
+1. `POST /api/orders` reserves the stock, creates a `pending` order and returns the URL of a
+   Stripe-hosted payment page. Card details never reach this application.
+2. Stripe calls `POST /api/stripe/webhook`. After checking the signature, the API marks the
+   order `paid`. The success page only displays the status; it never sets it.
+3. If the customer leaves the page, the payment fails, or 31 minutes pass, the order becomes
+   `cancelled` and the stock is restored.
+
+Webhook events to enable: `checkout.session.completed`, `checkout.session.expired`,
+`checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`.
+
+Refunds are made in the Stripe Dashboard and do not change the order status.
+
+Local testing: run `stripe listen --forward-to localhost:4000/api/stripe/webhook`, put the
+`whsec_...` value it prints in `server/.env`, restart the API, and pay with card
+`4242 4242 4242 4242`, any future expiry date and any CVC.
+
+Server tests: `cd server && npm test` (in-memory MongoDB, Stripe calls mocked).
+
+### Deploying on Render
+
+| Service | Variable | Value |
+|---|---|---|
+| API | `STRIPE_SECRET_KEY` | Restricted key with write access to Checkout Sessions |
+| API | `STRIPE_WEBHOOK_SECRET` | Signing secret of the endpoint `https://<api-host>/api/stripe/webhook` |
+| API | `CLIENT_ORIGIN` | Public URL of the frontend, without a trailing slash |
+| API | `MONGO_URI`, `JWT_SECRET`, `JWT_EXPIRES_IN` | As in local development, with a strong secret |
+| Frontend | `API_URL` | Public URL of the API |
+
+No publishable key is needed, because the payment page is hosted by Stripe.
 
 ## Rendering strategy (per spec)
 
@@ -127,6 +162,8 @@ MONGO_URI=mongodb://127.0.0.1:27017/car_ecommerce
 JWT_SECRET=change-me-in-production
 JWT_EXPIRES_IN=1d
 CLIENT_ORIGIN=http://localhost:3000
+STRIPE_SECRET_KEY=rk_test_...
+STRIPE_WEBHOOK_SECRET=whsec_...
 ```
 `client/.env.local` (server-side only, no `NEXT_PUBLIC_` prefix — never exposed):
 ```
@@ -165,5 +202,5 @@ or register a new customer account.
 
 ## Dependencies
 
-- server: express 5, mongoose, bcryptjs, jsonwebtoken, cors, helmet, dotenv, express-rate-limit
+- server: express 5, mongoose, bcryptjs, jsonwebtoken, cors, helmet, dotenv, express-rate-limit, stripe
 - client: next 16, react 19, tailwindcss 4 (installed via create-next-app)

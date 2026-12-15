@@ -20,6 +20,9 @@ const orderSchema = new mongoose.Schema(
       enum: ['pending', 'paid', 'shipped', 'delivered', 'cancelled'],
       default: 'pending',
     },
+    stripeSessionId: { type: String },
+    stripePaymentIntentId: { type: String },
+    paidAt: { type: Date }, // set by the Stripe webhook
   },
   { timestamps: true }
 );

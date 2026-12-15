@@ -8,6 +8,7 @@ import authRoutes from './routes/auth.js';
 import productRoutes from './routes/products.js';
 import orderRoutes from './routes/orders.js';
 import adminRoutes from './routes/admin.js';
+import { stripeWebhook } from './routes/stripeWebhook.js';
 import { notFound, errorHandler } from './middleware/errorHandler.js';
 
 // The app is exported separately from server.js so it can be
@@ -15,6 +16,10 @@ import { notFound, errorHandler } from './middleware/errorHandler.js';
 const app = express();
 
 app.use(helmet());
+// Registered before express.json() (the signature check needs the raw body) and
+// before the rate limiter (Stripe sends every event from a few IP addresses).
+app.post('/api/stripe/webhook', express.raw({ type: 'application/json' }), stripeWebhook);
+
 app.use(express.json({ limit: '100kb' }));
 
 // CORS is restricted to the Next.js frontend origin. Credentials are allowed
