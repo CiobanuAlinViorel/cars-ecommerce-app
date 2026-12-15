@@ -29,7 +29,7 @@ const questions = [
   },
   {
     question: 'Will I be charged at checkout?',
-    answer: 'No online payment is collected in this educational storefront. Placing an order records your selected cars at their current prices and creates a pending order. Payment processing, finance and delivery booking are not offered here.',
+    answer: 'Yes. You pay the order total in euros on a secure page hosted by Stripe, and this store never sees your card details. If you leave that page without paying, the order is cancelled and you are not charged. Finance and delivery booking are not offered here.',
   },
   {
     question: 'Can I change my cart before ordering?',
@@ -37,7 +37,7 @@ const questions = [
   },
   {
     question: 'Where can I see my order status?',
-    answer: 'Sign in and open My orders to see your order details, the total at the time of purchase, and the latest status. Orders start as pending; an administrator can update them as they progress.',
+    answer: 'Sign in and open My orders to see your order details, the total at the time of purchase, and the latest status. Orders are pending until your payment is confirmed; an administrator then updates them as they progress.',
   },
 ];
 

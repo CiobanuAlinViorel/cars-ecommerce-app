@@ -57,9 +57,9 @@ export default function Navbar() {
             <span className="account-skeleton skeleton" aria-label="Loading account" />
           ) : user ? (
             <div className="desktop-account">
-              {user.role === 'admin' && <Link className="icon-button" href="/admin" aria-label="Admin dashboard"><LayoutDashboard size={18} aria-hidden="true" /></Link>}
+              {user.role === 'admin' && <Link className="admin-link" href="/admin" aria-label="Admin dashboard" aria-current={pathname.startsWith('/admin') ? 'page' : undefined}><LayoutDashboard size={17} aria-hidden="true" />Admin</Link>}
               <Link href="/orders" className="account-link" aria-current={pathname === '/orders' ? 'page' : undefined}><span className="avatar">{user.name.charAt(0).toUpperCase()}</span><span>My orders</span></Link>
-              <button className="icon-button" onClick={signOut} disabled={signingOut} aria-label="Sign out"><LogOut size={17} aria-hidden="true" /></button>
+              <button className="icon-button" onClick={signOut} disabled={signingOut} aria-label="Sign out" title="Sign out"><LogOut size={17} aria-hidden="true" /></button>
             </div>
           ) : (
             <Link href="/login" className="button button-dark desktop-signin">Sign in <ArrowUpRight size={16} aria-hidden="true" /></Link>

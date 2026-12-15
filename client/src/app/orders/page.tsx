@@ -6,10 +6,15 @@ import { useSearchParams } from 'next/navigation';
 import { ArrowUpRight, Check, ChevronRight, CircleAlert, Clock3, PackageCheck, ReceiptText, RotateCcw, Search, ShoppingBag } from 'lucide-react';
 import { euro } from '@/lib/api';
 import { ApiError, requestJson } from '@/lib/http';
-import { orderDate, type Order } from '@/lib/orders';
+import { CHECKOUT_KEY, orderDate, type Order } from '@/lib/orders';
 import { OrderProgress, StatusBadge } from '@/components/OrderStatus';
 import EmptyState from '@/components/EmptyState';
 import { useAuth } from '@/context/AuthContext';
+import { useCart } from '@/context/CartContext';
+
+// Stripe confirms a payment to the API separately from sending the customer
+// back, so a new order may still be pending for a few seconds.
+const CONFIRMATION_CHECKS = 10;
 
 function OrderHistory() {
   const [orders, setOrders] = useState<Order[] | null>(null);
@@ -20,6 +25,8 @@ function OrderHistory() {
   const [limit, setLimit] = useState(6);
   const params = useSearchParams();
   const { refresh: refreshSession } = useAuth();
+  const { clear: clearCart, hydrated } = useCart();
+  const [checks, setChecks] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -44,6 +51,25 @@ function OrderHistory() {
   const delivered = orders?.filter((order) => order.status === 'delivered').length ?? 0;
   const filtered = orders?.filter((order) => filter === 'all' || (filter === 'active' ? !['delivered', 'cancelled'].includes(order.status) : order.status === filter)) ?? [];
   const placed = orders?.find((order) => order._id === params.get('placed'));
+  const placedId = placed?._id;
+  const confirming = placed?.status === 'pending';
+
+  useEffect(() => {
+    if (!hydrated || !placedId || localStorage.getItem(CHECKOUT_KEY) !== placedId) return;
+    localStorage.removeItem(CHECKOUT_KEY);
+    clearCart();
+  }, [hydrated, placedId, clearCart]);
+
+  useEffect(() => {
+    if (!confirming || checks >= CONFIRMATION_CHECKS) return;
+    const timer = setTimeout(() => {
+      requestJson<{ orders: Order[] }>('/api/orders')
+        .then((data) => setOrders(data.orders))
+        .catch(() => {}) // the next check tries again
+        .finally(() => setChecks((value) => value + 1));
+    }, 2000);
+    return () => clearTimeout(timer);
+  }, [confirming, checks]);
 
   return (
     <div className="site-container page-section orders-page">
@@ -52,7 +78,15 @@ function OrderHistory() {
         <div><p className="eyebrow">Your journey, all together</p><h1>My orders.</h1><p>Every choice, every update. Keep an eye on what&apos;s next.</p></div>
         <Link href="/products" className="button button-outline">Explore more cars <ArrowUpRight size={16} aria-hidden="true" /></Link>
       </div>
-      {placed && <div className="success-message order-confirmation" role="status"><Check size={20} aria-hidden="true" /><div><strong>Your order is in. Here&apos;s to what&apos;s next.</strong><p>Order #{placed._id.slice(-8).toUpperCase()} has been placed. You can follow its progress below. No online payment was collected.</p></div></div>}
+      {placed && placed.status !== 'cancelled' && (
+        <div className={`${confirming ? 'info-message' : 'success-message'} order-confirmation`} role="status">
+          {confirming ? <Clock3 size={20} aria-hidden="true" /> : <Check size={20} aria-hidden="true" />}
+          <div>
+            <strong>{confirming ? 'We’re confirming your payment.' : 'Payment received. Here’s to what’s next.'}</strong>
+            <p>Order #{placed._id.slice(-8).toUpperCase()} {confirming ? 'will show as paid as soon as Stripe confirms it. Some payment methods take longer.' : 'is paid. You can follow its progress below.'}</p>
+          </div>
+        </div>
+      )}
       {error ? (
         <div className="panel"><EmptyState icon={CircleAlert} title={expired ? 'Let’s get you signed back in' : 'Your orders are taking a moment'} description={error}>
           {expired ? <Link href="/login?next=%2Forders" className="button button-dark">Sign in again</Link> : <button onClick={refresh} className="button button-dark"><RotateCcw size={16} aria-hidden="true" /> Try again</button>}

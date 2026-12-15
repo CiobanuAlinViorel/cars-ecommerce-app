@@ -31,7 +31,7 @@ export default function Footer() {
             <Link href="/#how-it-works">How it works</Link>
             <Link href="/#why-carshop">Why CarShop</Link>
             <Link href="/#faq">Common questions</Link>
-            <p className="footer-disclaimer">An educational storefront. Checkout creates an order; no online payment is collected.</p>
+            <p className="footer-disclaimer">An educational storefront. Payments are handled securely by Stripe.</p>
           </div>
         </div>
         <div className="footer-bottom">

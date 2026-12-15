@@ -2,6 +2,7 @@ import { Router } from 'express';
 import mongoose from 'mongoose';
 import Product from '../models/Product.js';
 import Order from '../models/Order.js';
+import { cancelUnpaidOrder } from '../services/payments.js';
 import { authenticateToken, requireAdmin } from '../middleware/auth.js';
 import { badRequest, requireFields, validateProductBody } from '../middleware/validate.js';
 
@@ -75,6 +76,24 @@ router.patch('/orders/:id', async (req, res, next) => {
     const allowed = ['pending', 'paid', 'shipped', 'delivered', 'cancelled'];
     if (!allowed.includes(req.body.status))
       return badRequest(res, `status must be one of: ${allowed.join(', ')}`);
+    if (!mongoose.isValidObjectId(req.params.id)) return badRequest(res, 'Invalid order id');
+
+    // Cancelling an order that is waiting for payment also closes its Stripe
+    // page and puts the cars back in stock.
+    if (req.body.status === 'cancelled') {
+      const awaiting = await Order.findOne({
+        _id: req.params.id,
+        status: 'pending',
+        stripeSessionId: { $exists: true },
+      });
+      if (awaiting) {
+        const cancelled = await cancelUnpaidOrder(awaiting);
+        if (!cancelled)
+          return res.status(409).json({ success: false, message: 'The customer has already paid. Refresh the orders.' });
+        return res.json({ success: true, order: cancelled });
+      }
+    }
+
     const order = await Order.findByIdAndUpdate(
       req.params.id,
       { status: req.body.status },

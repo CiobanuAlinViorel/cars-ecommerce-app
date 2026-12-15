@@ -99,6 +99,26 @@ test('catalogue keeps the active filters visible', async ({ page }) => {
   await expect(page.getByRole('form', { name: 'Filter cars' }).locator('input[name="minPrice"]')).toHaveValue('20000');
 });
 
+test('cars can be sorted by price', async ({ page }) => {
+  await page.goto('/products');
+  const form = page.getByRole('form', { name: 'Filter cars' });
+  await form.locator('select[name="sort"]').selectOption('price_asc');
+  await form.getByRole('button', { name: 'Show results' }).click();
+  await expect(page).toHaveURL(/sort=price_asc/);
+  const prices = (await page.locator('.product-price').allTextContents()).map((price) => Number(price.replace(/[^\d.]/g, '')));
+  expect(prices.length).toBeGreaterThan(1);
+  expect(prices).toEqual([...prices].sort((a, b) => a - b));
+});
+
+test('phone filters stay folded until they are needed', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/products');
+  const category = page.locator('select[name="category"]');
+  await expect(category).toBeHidden();
+  await page.getByRole('button', { name: 'More filters' }).click();
+  await expect(category).toBeVisible();
+});
+
 test('empty cart offers a way back to the catalogue', async ({ page }) => {
   await page.goto('/cart');
   await expect(page.getByRole('heading', { name: 'Your cart is empty' })).toBeVisible();
@@ -109,7 +129,7 @@ test('home has complete guidance and a working search', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Life moves. Find your drive.' })).toBeVisible();
   await page.getByText('Will I be charged at checkout?', { exact: true }).click();
-  await expect(page.getByText(/No online payment is collected in this educational storefront/)).toBeVisible();
+  await expect(page.getByText(/You pay the order total in euros on a secure page hosted by Stripe/)).toBeVisible();
   const search = page.getByRole('search', { name: 'Find your next car' });
   await search.locator('select[name="category"]').selectOption('SUV');
   await search.locator('select[name="maxPrice"]').selectOption('60000');
@@ -230,23 +250,43 @@ test('checkout confirms the order and clears the cart without sending prices', a
   await mockSession(page, context);
   await seedCart(page);
   let sent = false;
+  let reads = 0;
   await page.route('**/api/orders', (route) => {
     if (route.request().method() === 'POST') {
       expect(route.request().postDataJSON()).toEqual({ items: [{ productId: sample._id, quantity: 1 }] });
       sent = true;
-      return route.fulfill({ status: 201, json: { success: true, order } });
+      return route.fulfill({ status: 201, json: { success: true, order, checkoutUrl: 'https://checkout.stripe.com/c/pay/test' } });
     }
-    return route.fulfill({ json: { success: true, orders: [order] } });
+    const status = reads++ ? 'paid' : 'pending';
+    return route.fulfill({ json: { success: true, orders: [{ ...order, status }] } });
   });
+  await page.route('https://checkout.stripe.com/**', (route) => route.fulfill({ contentType: 'text/html', body: '<h1>Stripe</h1>' }));
   await page.goto('/cart');
-  await expect(page.getByRole('button', { name: 'Place order', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Continue to payment', exact: true })).toBeDisabled();
   await page.getByRole('checkbox', { name: 'I have reviewed the vehicles and order total.' }).check();
-  await page.getByRole('button', { name: 'Place order', exact: true }).click();
-  await expect(page).toHaveURL(`${baseURL}/orders?placed=${order._id}`);
-  await expect(page.getByText('Your order is in. Here\'s to what\'s next.', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Continue to payment', exact: true }).click();
+  await expect(page).toHaveURL('https://checkout.stripe.com/c/pay/test');
+  await page.goto(`/orders?placed=${order._id}`);
+  await expect(page.getByText('We’re confirming your payment.', { exact: true })).toBeVisible();
+  await expect(page.getByText('Payment received. Here’s to what’s next.', { exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Order #33333333' })).toBeVisible();
   await expect.poll(() => page.evaluate(() => localStorage.getItem('cart-v1'))).toBe('[]');
   expect(sent).toBe(true);
+});
+
+test('leaving the payment page cancels the order and keeps the cart', async ({ page, context }) => {
+  await mockSession(page, context);
+  await seedCart(page);
+  let cancelled = false;
+  await page.route(`**/api/orders/${order._id}/cancel`, (route) => {
+    cancelled = true;
+    return route.fulfill({ json: { success: true, order: { ...order, status: 'cancelled' } } });
+  });
+  await page.goto(`/cart?cancelled=${order._id}`);
+  await expect(page.getByText(/Payment cancelled\. You have not been charged/)).toBeVisible();
+  await expect(page.getByRole('spinbutton', { name: /^Quantity of/ })).toHaveValue('1');
+  await expect(page).toHaveURL(`${baseURL}/cart`);
+  expect(cancelled).toBe(true);
 });
 
 test('stock conflicts preserve the cart and expose a useful error', async ({ page, context }) => {
@@ -255,7 +295,7 @@ test('stock conflicts preserve the cart and expose a useful error', async ({ pag
   await page.route('**/api/orders', (route) => route.fulfill({ status: 409, json: { success: false, message: 'This car no longer has enough stock. Please update your cart.' } }));
   await page.goto('/cart');
   await page.getByRole('checkbox', { name: 'I have reviewed the vehicles and order total.' }).check();
-  await page.getByRole('button', { name: 'Place order', exact: true }).click();
+  await page.getByRole('button', { name: 'Continue to payment', exact: true }).click();
   await expect(page.getByRole('main').getByRole('alert')).toContainText('no longer has enough stock');
   await expect(page.getByRole('spinbutton', { name: /^Quantity of/ })).toHaveValue('1');
   await expect(page.locator('output:visible')).toHaveText(euro(sample.price));
@@ -272,7 +312,7 @@ test('expired checkout sessions lead to a usable sign-in form', async ({ page, c
   });
   await page.goto('/cart');
   await page.getByRole('checkbox', { name: 'I have reviewed the vehicles and order total.' }).check();
-  await page.getByRole('button', { name: 'Place order', exact: true }).click();
+  await page.getByRole('button', { name: 'Continue to payment', exact: true }).click();
   await expect(page).toHaveURL(/\/login\?next=\/cart/);
   await expect(page.getByLabel('Email address')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeEnabled();
@@ -444,7 +484,7 @@ test('authenticated cart, order and admin pages are accessible and responsive', 
   await page.route('**/api/orders', (route) => route.fulfill({ json: { success: true, orders: [order] } }));
   for (const path of ['/cart', '/orders', '/admin', '/admin/add-product']) {
     await page.goto(path);
-    if (path === '/cart') await expect(page.getByRole('button', { name: 'Place order', exact: true })).toBeVisible();
+    if (path === '/cart') await expect(page.getByRole('button', { name: 'Continue to payment', exact: true })).toBeVisible();
     if (path === '/orders') await expect(page.getByRole('heading', { name: 'Order #33333333' })).toBeVisible();
     if (path === '/admin') await expect(page.getByRole('button', { name: 'Delete Touring', exact: true })).toBeVisible();
     await expectAccessible(page);

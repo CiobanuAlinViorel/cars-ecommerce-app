@@ -7,15 +7,19 @@ export type Order = {
   createdAt: string;
 };
 
+// Remembers which order the cart was sent to Stripe with, so the cart is only
+// emptied once the customer returns from that payment.
+export const CHECKOUT_KEY = 'checkout-order';
+
 export const ORDER_STATUSES = ['pending', 'paid', 'shipped', 'delivered', 'cancelled'] as const;
 export const ORDER_STEPS = ['pending', 'paid', 'shipped', 'delivered'] as const;
 
 const details = {
-  pending: { label: 'Pending', tone: 'amber', step: 'Order placed', description: 'Your order is recorded and awaiting review. No online payment has been collected.' },
-  paid: { label: 'Paid', tone: 'green', step: 'Payment recorded', description: 'Your order has been marked as paid by the store.' },
+  pending: { label: 'Pending', tone: 'amber', step: 'Order placed', description: 'Your order is waiting for payment confirmation.' },
+  paid: { label: 'Paid', tone: 'green', step: 'Payment received', description: 'Your payment has been received. We will update you when your order is on its way.' },
   shipped: { label: 'Shipped', tone: 'green', step: 'Dispatched', description: 'Your order has been marked as dispatched by the store.' },
   delivered: { label: 'Delivered', tone: 'green', step: 'Delivered', description: 'Your order has been marked as delivered. Here’s to your next chapter.' },
-  cancelled: { label: 'Cancelled', tone: 'neutral', step: 'Cancelled', description: 'This order has been marked as cancelled by the store.' },
+  cancelled: { label: 'Cancelled', tone: 'neutral', step: 'Cancelled', description: 'This order was cancelled.' },
 };
 
 export function orderStatus(status: string) {

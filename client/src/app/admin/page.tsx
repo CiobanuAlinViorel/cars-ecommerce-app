@@ -171,7 +171,7 @@ function AdminDashboard() {
             </section>
           ) : (
             <section aria-label="Customer orders">
-              <div className="admin-orders-heading"><div><h2>Keep every journey moving.</h2><p>Status changes update order tracking. Payments are not processed here.</p></div><label className="field"><span className="sr-only">Order status filter</span><select value={orderFilter} onChange={(event) => setOrderFilter(event.target.value)} className="input"><option value="all">All order statuses</option>{ORDER_STATUSES.map((status) => <option key={status} value={status}>{orderStatus(status).label}</option>)}</select></label></div>
+              <div className="admin-orders-heading"><div><h2>Keep every journey moving.</h2><p>Status changes update order tracking. Stripe payments mark orders as paid automatically; refunds are made in Stripe.</p></div><label className="field"><span className="sr-only">Order status filter</span><select value={orderFilter} onChange={(event) => setOrderFilter(event.target.value)} className="input"><option value="all">All order statuses</option>{ORDER_STATUSES.map((status) => <option key={status} value={status}>{orderStatus(status).label}</option>)}</select></label></div>
               {visibleOrders.length === 0 ? <div className="panel"><EmptyState icon={PackageOpen} title="No orders to show" description={orders.length ? 'No orders match this status. Try another filter.' : 'When a customer places an order, you’ll see the details and manage its progress here.'} /></div> : (
                 <div className="orders-list">
                   {visibleOrders.map((order) => (
